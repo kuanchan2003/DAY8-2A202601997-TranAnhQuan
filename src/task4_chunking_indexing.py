@@ -23,14 +23,19 @@ Vector store options:
     - FAISS (chỉ dense search)
 
 Cài đặt:
-    pip install langchain-text-splitters sentence-transformers chromadb
+    pip install langchain-text-splitters chromadb openai
 
 Lưu ý quan trọng: nếu sau này đổi corpus (đổi chủ đề, thêm/bớt tài liệu), phải XÓA
 chroma_db/ cũ trước khi reindex — nếu không, chunk cũ và mới sẽ tồn tại lẫn lộn
 trong cùng collection, retrieval sẽ trả về kết quả rác từ dữ liệu cũ.
 """
 
+import os
 from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
 
 STANDARDIZED_DIR = Path(__file__).parent.parent / "data" / "standardized"
 CHROMA_DIR = Path(__file__).parent.parent / "chroma_db"
@@ -49,12 +54,12 @@ CHUNK_SIZE = 800        # 800 ký tự: vừa đủ context, không quá dài g�
 CHUNK_OVERLAP = 100     # 100 ký tự overlap: đảm bảo câu/ý không bị cắt đứt giữa 2 chunk
 CHUNKING_METHOD = "recursive"  # "recursive" | "markdown_header" | "semantic"
 
-# Chọn BAAI/bge-m3 vì:
-# - Multilingual: tốt cho cả tiếng Việt lẫn tiếng Anh (corpus này có cả hai)
-# - 1024 dimensions: đủ mạnh để phân biệt ngữ nghĩa chi tiết
-# - Open-source, chạy local không cần API key
-EMBEDDING_MODEL = "BAAI/bge-m3"  # Multilingual, tốt cho tiếng Việt lẫn tiếng Anh
-EMBEDDING_DIM = 1024
+# Chọn OpenAI text-embedding-3-small (qua API) vì:
+# - Đã có sẵn OPENAI_API_KEY, không cần tải model local (~2-3GB, mạng chậm)
+# - 1536 dimensions, chất lượng tốt, hỗ trợ đa ngôn ngữ (tiếng Việt + tiếng Anh)
+# - Chi phí rất thấp (~$0.02 / 1M tokens), phù hợp corpus nhỏ của bài lab
+EMBEDDING_MODEL = "text-embedding-3-small"
+EMBEDDING_DIM = 1536
 
 # ChromaDB: đơn giản, local persistent, không cần Docker, dễ dùng
 VECTOR_STORE = "chromadb"
@@ -65,10 +70,27 @@ COLLECTION_NAME = "university_services_docs"
 # IMPLEMENTATION
 # =============================================================================
 
-def get_embedding_model():
-    """Lazy-load the embedding model (singleton)."""
-    from sentence_transformers import SentenceTransformer
-    return SentenceTransformer(EMBEDDING_MODEL)
+def get_openai_client():
+    """Lazy-init OpenAI client (singleton)."""
+    from openai import OpenAI
+    return OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+
+
+def embed_texts(texts: list[str]) -> list[list[float]]:
+    """
+    Embed một danh sách text bằng OpenAI text-embedding-3-small (API).
+
+    Batch theo nhóm 100 texts/request (API cho phép tới 2048, nhưng giữ nhỏ
+    để tránh timeout/rate-limit và dễ debug khi có lỗi).
+    """
+    client = get_openai_client()
+    embeddings: list[list[float]] = []
+    batch_size = 100
+    for start in range(0, len(texts), batch_size):
+        batch = texts[start:start + batch_size]
+        response = client.embeddings.create(model=EMBEDDING_MODEL, input=batch)
+        embeddings.extend([d.embedding for d in response.data])
+    return embeddings
 
 
 def get_collection():
@@ -135,17 +157,16 @@ def chunk_documents(documents: list[dict]) -> list[dict]:
 
 def embed_chunks(chunks: list[dict]) -> list[dict]:
     """
-    Embed toàn bộ chunks bằng BAAI/bge-m3.
+    Embed toàn bộ chunks bằng OpenAI text-embedding-3-small (API).
 
     Returns:
         Mỗi chunk dict được thêm key 'embedding': list[float]
     """
-    model = get_embedding_model()
     texts = [c["content"] for c in chunks]
-    print(f"  Embedding {len(texts)} chunks với model {EMBEDDING_MODEL}...")
-    embeddings = model.encode(texts, show_progress_bar=True, batch_size=32)
+    print(f"  Embedding {len(texts)} chunks với model {EMBEDDING_MODEL} (API)...")
+    embeddings = embed_texts(texts)
     for chunk, emb in zip(chunks, embeddings):
-        chunk["embedding"] = emb.tolist()
+        chunk["embedding"] = emb
     return chunks
 
 
