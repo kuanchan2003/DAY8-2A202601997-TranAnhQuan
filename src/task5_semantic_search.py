@@ -40,6 +40,9 @@ def semantic_search(query: str, top_k: int = 10) -> list[dict]:
             'metadata': dict     # source, doc_type, chunk_index
         }
         Sorted by score descending.
+
+    Điểm trả về là cosine similarity GỐC — Task 9 dùng chính điểm này để quyết
+    định fallback PageIndex (KHÔNG dùng điểm RRF của Task 7).
     """
     query_vector = embed_texts([query])[0]
     return _query_collection(query_vector, top_k)
