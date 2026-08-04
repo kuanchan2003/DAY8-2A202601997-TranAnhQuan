@@ -45,7 +45,7 @@ JUDGE_MODEL = "gpt-4o-mini"
 # 2 configs so sánh A/B — dùng chung LLM/prompt của Task 10 (generate_with_citation),
 # chỉ khác retrieval_fn để cô lập ảnh hưởng của hybrid search + RRF + fallback:
 #   - hybrid_rerank: Semantic (Task 5) + BM25 (Task 6) -> RRF merge (Task 7)
-#                    -> PageIndex fallback nếu cosine < 0.65 (Task 9, retrieve())
+#                    -> vectorless fallback nếu cosine < 0.48 (Task 9, retrieve())
 #   - dense_only:    Chỉ Semantic Search (Task 5), bỏ qua BM25/RRF/PageIndex fallback
 CONFIGS = ["hybrid_rerank", "dense_only"]
 METRIC_COLS = ["faithfulness", "answer_relevancy", "context_recall", "context_precision"]
@@ -237,7 +237,7 @@ def export_results(comparison: dict) -> None:
     content += "\n---\n\n## So sánh A/B\n\n"
     content += (
         "- **hybrid_rerank**: Semantic (Task 5) + BM25 (Task 6) → RRF merge (Task 7) "
-        "→ PageIndex fallback nếu cosine gốc < 0.65 (Task 9)\n"
+        "→ vectorless fallback nếu cosine gốc < 0.48 (Task 9)\n"
     )
     content += "- **dense_only**: Chỉ Semantic Search (Task 5), bỏ qua BM25/RRF/PageIndex fallback\n\n"
 

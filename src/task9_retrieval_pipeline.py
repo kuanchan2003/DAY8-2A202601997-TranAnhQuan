@@ -35,13 +35,12 @@ from .task8_pageindex_vectorless import pageindex_search
 # CONFIGURATION
 # =============================================================================
 
-# Calibrated bằng cách đo điểm cosine top-1 của semantic_search (text-embedding-3-small)
-# trên câu hỏi liên quan tới corpus vs câu hỏi lạc đề/rác:
-#   - Liên quan ("tuition fee", "library study room", "scholarship"...): 0.715 - 0.863
-#   - Lạc đề ("xyzabc123nonsense", "purple elephant quantum banana"...):  0.599 - 0.602
-# → threshold 0.65 nằm giữa 2 nhóm, cách đều "biên" gần nhất của mỗi nhóm (~0.06-0.07).
-# Nếu đổi embedding model hoặc corpus, phải đo lại — khoảng điểm sẽ khác.
-SCORE_THRESHOLD = 0.65   # Nếu best score (cosine gốc) < threshold → fallback PageIndex
+# Sau khi dùng đúng cosine similarity = 1 - Chroma distance, phép đo top-1:
+#   - Query liên quan: 0.497 (Student Connect) đến 0.609 (application fee)
+#   - Query vô nghĩa: 0.206 (xyzabc... purple elephant...)
+# Ngưỡng 0.48 vừa khớp LAB_GUIDE vừa tách query ngoài miền khỏi nhóm liên quan.
+# Nếu đổi embedding model/corpus, cần đo lại vì thang điểm sẽ thay đổi.
+SCORE_THRESHOLD = 0.48
 DEFAULT_TOP_K = 5
 RERANK_METHOD = "rrf"  # "cross_encoder" | "mmr" | "rrf"
 
@@ -100,14 +99,14 @@ def retrieve(
     # Step 4: Check threshold DÙNG ĐIỂM COSINE GỐC (dense_results), KHÔNG PHẢI RRF
     best_score = dense_results[0]["score"] if dense_results else 0.0
     if best_score < score_threshold:
-        print(f"  ⚠ Semantic best score ({best_score:.3f}) < threshold ({score_threshold})")
+        print(f"  [warning] Semantic best score ({best_score:.3f}) < threshold ({score_threshold})")
         try:
             fallback = pageindex_search(query, top_k=top_k)
         except Exception as e:
             # PageIndex là fallback best-effort (cần tài khoản/API key riêng) — nếu
             # chưa cấu hình hoặc lỗi, pipeline vẫn phải trả về kết quả hybrid thay
             # vì crash toàn bộ retrieve().
-            print(f"  ⚠ PageIndex fallback không khả dụng ({e}), giữ kết quả hybrid")
+            print(f"  [warning] Vectorless fallback không khả dụng ({e}), giữ kết quả hybrid")
             fallback = []
         if fallback:
             return fallback[:top_k]

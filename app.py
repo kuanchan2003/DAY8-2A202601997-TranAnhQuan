@@ -55,10 +55,13 @@ with st.sidebar:
     st.divider()
     st.subheader("⚙️ Thiết lập")
     top_k = st.slider("Số chunks retrieval (top_k)", 3, 10, 5)
+    if st.button("🗑️ Xóa lịch sử hội thoại", use_container_width=True):
+        st.session_state.messages = []
+        st.session_state.pending_query = None
 
     st.divider()
     st.caption("**Kiến trúc hệ thống:**")
-    st.caption("Hybrid Retrieval (Semantic + BM25) → RRF Rerank → PageIndex Fallback → LLM Generation có Citation")
+    st.caption("Hybrid Retrieval (OpenAI Embedding + BM25) → RRF → Vectorless Fallback → OpenAI Responses API")
 
 # =============================================================================
 # SESSION STATE
@@ -112,13 +115,16 @@ if query:
         with st.spinner("Đang tìm kiếm tài liệu và tổng hợp câu trả lời..."):
             try:
                 from src.task10_generation import generate_with_citation
-                response = generate_with_citation(query, top_k=top_k)
+                # Không truyền lượt user hiện tại hai lần; query đã là tham số riêng.
+                history = st.session_state.messages[:-1]
+                response = generate_with_citation(
+                    query,
+                    top_k=top_k,
+                    conversation_history=history,
+                )
                 answer = response.get("answer", "Chưa thể trả lời.")
                 sources = response.get("sources", [])
 
-            except NotImplementedError:
-                answer = "⚠️ **Task 10 chưa được implement.** Hãy hoàn thành `src/task10_generation.py` để kết nối pipeline vào UI!"
-                sources = []
             except Exception as e:
                 answer = f"❌ **Lỗi khi chạy RAG Pipeline:** {e}"
                 sources = []
