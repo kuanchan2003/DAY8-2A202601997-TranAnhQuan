@@ -126,28 +126,48 @@ def rerank_rrf(
     Returns:
         List of top_k candidates sorted by RRF score descending.
     """
-    # TODO: Implement RRF
-    #
-    # rrf_scores = {}  # content -> score
-    # content_map = {}  # content -> full dict
-    #
-    # for ranked_list in ranked_lists:
-    #     for rank, item in enumerate(ranked_list, 1):
-    #         key = item["content"]
-    #         rrf_scores[key] = rrf_scores.get(key, 0) + 1 / (k + rank)
-    #         content_map[key] = item
-    #
-    # # Sort by RRF score
-    # sorted_items = sorted(rrf_scores.items(), key=lambda x: x[1], reverse=True)
-    #
-    # results = []
-    # for content, score in sorted_items[:top_k]:
-    #     item = content_map[content].copy()
-    #     item["score"] = score
-    #     results.append(item)
-    #
-    # return results
-    raise NotImplementedError("Implement rerank_rrf")
+    if not isinstance(top_k, int) or isinstance(top_k, bool):
+        raise TypeError("top_k must be an integer")
+    if not isinstance(k, int) or isinstance(k, bool):
+        raise TypeError("k must be an integer")
+    if k < 0:
+        raise ValueError("k must be non-negative")
+    if top_k <= 0 or not ranked_lists:
+        return []
+
+    rrf_scores: dict[str, float] = {}
+    content_map: dict[str, dict] = {}
+    first_seen: dict[str, int] = {}
+
+    for ranked_list in ranked_lists:
+        seen_in_ranker: set[str] = set()
+        for rank, item in enumerate(ranked_list, start=1):
+            if "content" not in item:
+                raise ValueError("Every candidate must contain a 'content' field")
+
+            key = item["content"]
+            # Count a document at most once per ranker, but once for every
+            # independent ranked list in which it appears.
+            if key in seen_in_ranker:
+                continue
+            seen_in_ranker.add(key)
+
+            if key not in content_map:
+                content_map[key] = item.copy()
+                first_seen[key] = len(first_seen)
+            rrf_scores[key] = rrf_scores.get(key, 0.0) + 1.0 / (k + rank)
+
+    ranked_contents = sorted(
+        rrf_scores,
+        key=lambda content: (-rrf_scores[content], first_seen[content]),
+    )
+
+    results = []
+    for content in ranked_contents[:top_k]:
+        result = content_map[content].copy()
+        result["score"] = rrf_scores[content]
+        results.append(result)
+    return results
 
 
 # =============================================================================
@@ -178,8 +198,9 @@ def rerank(
         # Cần query_embedding - embed query trước
         raise NotImplementedError("Call rerank_mmr with query_embedding")
     elif method == "rrf":
-        # RRF cần nhiều ranked lists - gọi riêng
-        raise NotImplementedError("Call rerank_rrf with ranked_lists")
+        # A single candidate list is also a valid RRF input. Task 9 passes
+        # multiple retrieval lists directly to rerank_rrf().
+        return rerank_rrf([candidates], top_k=top_k)
     else:
         raise ValueError(f"Unknown rerank method: {method}")
 
