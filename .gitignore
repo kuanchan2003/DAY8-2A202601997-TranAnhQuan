@@ -5,6 +5,11 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
+.python-version
+main.py
+uv.lock
+pyproject.toml
+K3_VARIANT.md
 
 # Env (keys)
 .env
