@@ -8,9 +8,7 @@ Hướng dẫn:
     4. Yêu cầu LLM trả lời có citation
     5. Nếu không đủ evidence → "I cannot verify this information"
 
-Gợi ý LLM: OpenRouter có nhiều model gắn hậu tố ":free" không tính phí — xem
-https://openrouter.ai/models?max_price=0 — phù hợp nếu chưa có credit trả phí.
-Base URL: "https://openrouter.ai/api/v1", dùng chung interface với OpenAI SDK.
+Project này gọi trực tiếp OpenAI Responses API bằng OPENAI_API_KEY.
 """
 
 import os
@@ -37,10 +35,8 @@ TOP_P = 0.9
 # Chọn 0.3 vì: RAG cần factual, ít sáng tạo
 TEMPERATURE = 0.3
 
-# LLM model: ưu tiên OpenRouter (":free" model, không tốn credit) nếu có
-# OPENROUTER_API_KEY; nếu chỉ có OPENAI_API_KEY thì gọi thẳng OpenAI.
-LLM_MODEL_OPENROUTER = "google/gemma-3-27b-it:free"
-LLM_MODEL_OPENAI = "gpt-4o-mini"
+# Có thể override trong .env bằng OPENAI_MODEL mà không sửa code.
+LLM_MODEL_OPENAI = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
 
 # =============================================================================
@@ -117,7 +113,12 @@ def format_context(chunks: list[dict]) -> str:
 # GENERATION
 # =============================================================================
 
-def generate_with_citation(query: str, top_k: int = TOP_K, retrieval_fn=retrieve) -> dict:
+def generate_with_citation(
+    query: str,
+    top_k: int = TOP_K,
+    retrieval_fn=retrieve,
+    conversation_history: list[dict] | None = None,
+) -> dict:
     """
     End-to-end RAG generation có citation.
 
@@ -136,6 +137,8 @@ def generate_with_citation(query: str, top_k: int = TOP_K, retrieval_fn=retrieve
             group_project/evaluation/eval_pipeline.py so sánh A/B (vd dense-only
             bằng semantic_search) mà không phải copy lại logic reorder/format/LLM.
             Signature: (query: str, top_k: int) -> list[dict]
+        conversation_history: Các lượt chat trước. Chỉ lấy tối đa 6 lượt gần nhất
+            để làm rõ câu hỏi follow-up mà không làm prompt tăng vô hạn.
 
     Returns:
         {
@@ -144,8 +147,21 @@ def generate_with_citation(query: str, top_k: int = TOP_K, retrieval_fn=retrieve
             'retrieval_source': str  # 'hybrid' hoặc 'pageindex'
         }
     """
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("query phải là chuỗi không rỗng")
+
+    history = (conversation_history or [])[-6:]
+    previous_user_turns = [
+        str(item.get("content", "")).strip()
+        for item in history
+        if item.get("role") == "user" and str(item.get("content", "")).strip()
+    ]
+    # Ghép ngữ cảnh hội thoại vào retrieval query giúp các câu như "còn ở Hà Nội?"
+    # vẫn tìm đúng chủ đề của lượt trước mà không cần thêm một API call rewrite query.
+    retrieval_query = "\n".join(previous_user_turns[-2:] + [query.strip()])
+
     # Step 1: Retrieve
-    chunks = retrieval_fn(query, top_k=top_k)
+    chunks = retrieval_fn(retrieval_query, top_k=top_k)
 
     if not chunks:
         return {
@@ -161,34 +177,35 @@ def generate_with_citation(query: str, top_k: int = TOP_K, retrieval_fn=retrieve
     context = format_context(reordered)
 
     # Step 4: Build prompt
-    user_message = f"""Context:\n{context}\n\n---\n\nQuestion: {query}"""
+    history_text = "\n".join(
+        f"{item.get('role', 'user')}: {item.get('content', '')}"
+        for item in history
+        if item.get("role") in {"user", "assistant"}
+    )
+    user_message = (
+        f"Lịch sử hội thoại gần nhất:\n{history_text or '(không có)'}\n\n"
+        f"Context:\n{context}\n\n---\n\nCâu hỏi hiện tại: {query.strip()}"
+    )
 
-    # Step 5: Call LLM — ưu tiên OpenRouter (":free") nếu có key, nếu không thì
-    # gọi thẳng OpenAI (khác base_url + model id, xem giải thích ở CONFIGURATION)
+    # Step 5: Call OpenAI Responses API.
     from openai import OpenAI
 
-    openrouter_key = os.getenv("OPENROUTER_API_KEY")
     openai_key = os.getenv("OPENAI_API_KEY")
-    if openrouter_key:
-        client = OpenAI(api_key=openrouter_key, base_url="https://openrouter.ai/api/v1")
-        model = LLM_MODEL_OPENROUTER
-    elif openai_key:
-        client = OpenAI(api_key=openai_key)
-        model = LLM_MODEL_OPENAI
-    else:
-        raise RuntimeError("Cần OPENROUTER_API_KEY hoặc OPENAI_API_KEY trong .env")
+    if not openai_key:
+        raise RuntimeError("Thiếu OPENAI_API_KEY trong .env")
+    client = OpenAI(api_key=openai_key)
 
-    response = client.chat.completions.create(
-        model=model,
-        messages=[
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user_message},
-        ],
+    response = client.responses.create(
+        model=LLM_MODEL_OPENAI,
+        instructions=SYSTEM_PROMPT,
+        input=user_message,
         temperature=TEMPERATURE,
         top_p=TOP_P,
     )
 
-    answer = response.choices[0].message.content
+    answer = response.output_text.strip()
+    if not answer:
+        answer = "Tôi không thể xác minh thông tin này từ nguồn hiện có"
 
     # Step 6: Return
     return {

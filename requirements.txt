@@ -1,37 +1,18 @@
-# Core
+# Runtime — chỉ cần một credential: OPENAI_API_KEY
 python-dotenv>=1.0.0
-requests>=2.31.0
-numpy>=1.24.0
-
-# Task 2 - Crawling
-crawl4ai>=0.3.0
-
-# Task 3 - Document conversion
-markitdown[pdf]>=0.1.0
-fpdf2>=2.7.0
-
-# Task 4 - Chunking & Indexing
-langchain-text-splitters>=0.2.0
-sentence-transformers>=2.2.0
-chromadb>=0.5.0
-
-# Task 6 - BM25 + TF-IDF
-rank-bm25>=0.2.2
-scikit-learn>=1.3.0
-
-# Task 8 - PageIndex
-pageindex>=0.1.0
-
-# Task 10 - Generation
 openai>=1.30.0
-
-# Group project - UI
+chromadb>=0.5.0
+langchain-text-splitters>=0.2.0
+rank-bm25>=0.2.2
 streamlit>=1.35.0
+pageindex>=0.2.8
 
-# Group project - Evaluation
-ragas==0.1.21
-datasets>=2.14.0
-langchain-openai>=0.1.0
+# Chạy lại checkpoint thu thập/chuyển đổi dữ liệu
+fpdf2>=2.7.0
+markitdown[pdf]>=0.1.0
 
-# Testing (dung de cham diem bai ca nhan)
+# Kiểm thử chấm điểm
 pytest>=7.0.0
+
+# Không bắt buộc: Crawl4AI chỉ cần khi muốn crawl lại bằng browser.
+# Task 8 vẫn có local fallback nếu PageIndex tạm thời không khả dụng.

@@ -14,7 +14,7 @@ bất kể nội dung đó có thật sự liên quan đến câu hỏi hay khô
 quyết định fallback ở Task 9 — xem ghi chú ở đó.
 """
 
-from typing import Optional
+import math
 
 
 def rerank_cross_encoder(
@@ -31,30 +31,22 @@ def rerank_cross_encoder(
     Returns:
         List of top_k candidates, re-scored và sorted by rerank_score descending.
     """
-    # TODO: Implement cross-encoder reranking
-    #
-    # Option A: Jina Reranker API
-    # import requests
-    # response = requests.post(
-    #     "https://api.jina.ai/v1/rerank",
-    #     headers={"Authorization": f"Bearer {JINA_API_KEY}"},
-    #     json={
-    #         "model": "jina-reranker-v2-base-multilingual",
-    #         "query": query,
-    #         "documents": [c["content"] for c in candidates],
-    #         "top_n": top_k
-    #     }
-    # )
-    # reranked = response.json()["results"]
-    # return [
-    #     {**candidates[r["index"]], "score": r["relevance_score"]}
-    #     for r in reranked
-    # ]
-    #
-    # Option B: Local model (Qwen3-Reranker)
-    # from transformers import AutoModelForSequenceClassification, AutoTokenizer
-    # ...
-    raise NotImplementedError("Implement rerank_cross_encoder")
+    raise RuntimeError(
+        "Cross-encoder không phải phương án được chọn cho dự án này; "
+        "hãy dùng method='rrf' (mặc định) hoặc method='mmr'."
+    )
+
+
+def _cosine_similarity(left: list[float], right: list[float]) -> float:
+    """Cosine similarity without NumPy, keeping the default install lightweight."""
+    if len(left) != len(right) or not left:
+        raise ValueError("Embedding vectors phải cùng dimension và không rỗng")
+    dot = sum(a * b for a, b in zip(left, right))
+    left_norm = math.sqrt(sum(value * value for value in left))
+    right_norm = math.sqrt(sum(value * value for value in right))
+    if left_norm == 0 or right_norm == 0:
+        return 0.0
+    return dot / (left_norm * right_norm)
 
 
 def rerank_mmr(
@@ -77,37 +69,43 @@ def rerank_mmr(
     Returns:
         List of top_k candidates selected by MMR.
     """
-    # TODO: Implement MMR
-    #
-    # selected = []
-    # remaining = list(range(len(candidates)))
-    #
-    # for _ in range(min(top_k, len(candidates))):
-    #     best_idx = None
-    #     best_score = float('-inf')
-    #
-    #     for idx in remaining:
-    #         # Relevance to query
-    #         relevance = cosine_sim(query_embedding, candidates[idx]["embedding"])
-    #
-    #         # Max similarity to already selected
-    #         max_sim_to_selected = 0
-    #         for sel_idx in selected:
-    #             sim = cosine_sim(candidates[idx]["embedding"], candidates[sel_idx]["embedding"])
-    #             max_sim_to_selected = max(max_sim_to_selected, sim)
-    #
-    #         # MMR score
-    #         mmr_score = lambda_param * relevance - (1 - lambda_param) * max_sim_to_selected
-    #
-    #         if mmr_score > best_score:
-    #             best_score = mmr_score
-    #             best_idx = idx
-    #
-    #     selected.append(best_idx)
-    #     remaining.remove(best_idx)
-    #
-    # return [candidates[i] for i in selected]
-    raise NotImplementedError("Implement rerank_mmr")
+    if top_k <= 0 or not candidates:
+        return []
+    if not 0.0 <= lambda_param <= 1.0:
+        raise ValueError("lambda_param phải nằm trong [0, 1]")
+    if any("embedding" not in item for item in candidates):
+        raise ValueError("Mỗi candidate phải có embedding để chạy MMR")
+
+    selected: list[int] = []
+    remaining = list(range(len(candidates)))
+    selected_scores: dict[int, float] = {}
+
+    while remaining and len(selected) < top_k:
+        best_idx = remaining[0]
+        best_score = float("-inf")
+        for idx in remaining:
+            embedding = candidates[idx]["embedding"]
+            relevance = _cosine_similarity(query_embedding, embedding)
+            diversity_penalty = max(
+                (
+                    _cosine_similarity(embedding, candidates[chosen]["embedding"])
+                    for chosen in selected
+                ),
+                default=0.0,
+            )
+            score = lambda_param * relevance - (1.0 - lambda_param) * diversity_penalty
+            if score > best_score:
+                best_idx, best_score = idx, score
+        selected.append(best_idx)
+        remaining.remove(best_idx)
+        selected_scores[best_idx] = best_score
+
+    results = []
+    for idx in selected:
+        item = candidates[idx].copy()
+        item["score"] = selected_scores[idx]
+        results.append(item)
+    return results
 
 
 def rerank_rrf(
@@ -195,8 +193,16 @@ def rerank(
     if method == "cross_encoder":
         return rerank_cross_encoder(query, candidates, top_k)
     elif method == "mmr":
-        # Cần query_embedding - embed query trước
-        raise NotImplementedError("Call rerank_mmr with query_embedding")
+        from .task4_chunking_indexing import embed_texts
+
+        prepared = [item.copy() for item in candidates]
+        missing = [idx for idx, item in enumerate(prepared) if "embedding" not in item]
+        if missing:
+            embeddings = embed_texts([prepared[idx]["content"] for idx in missing])
+            for idx, embedding in zip(missing, embeddings):
+                prepared[idx]["embedding"] = embedding
+        query_embedding = embed_texts([query])[0]
+        return rerank_mmr(query_embedding, prepared, top_k=top_k)
     elif method == "rrf":
         # A single candidate list is also a valid RRF input. Task 9 passes
         # multiple retrieval lists directly to rerank_rrf().

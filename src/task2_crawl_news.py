@@ -61,7 +61,7 @@ def setup_directory():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
-# TODO: Điền danh sách URL bài viết cần crawl
+# Danh sách URL công khai dùng cho checkpoint crawl dữ liệu.
 ARTICLE_URLS = [
     "https://www.rmit.edu.vn/news-events/news/2024/library-services-guide",
     "https://www.rmit.edu.vn/news-events/news/2024/student-support-services",

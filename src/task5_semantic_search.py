@@ -49,11 +49,9 @@ def semantic_search(query: str, top_k: int = 10) -> list[dict]:
 # HyDE — Hypothetical Document Embeddings
 # =============================================================================
 
-# Model sinh đoạn văn bản giả định. Ưu tiên OpenRouter (":free" để không tốn
-# credit) nếu có OPENROUTER_API_KEY; nếu chỉ có OPENAI_API_KEY thì gọi thẳng
-# OpenAI (gpt-4o-mini, rẻ và đủ tốt cho việc sinh 3-5 câu).
-HYDE_MODEL_OPENROUTER = "google/gemma-3-27b-it:free"
-HYDE_MODEL_OPENAI = "gpt-4o-mini"
+# Chỉ dùng OpenAI API vì đây là credential duy nhất của dự án. Cho phép đổi
+# model bằng biến môi trường mà không phải sửa code.
+HYDE_MODEL_OPENAI = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
 HYDE_SYSTEM_PROMPT = """Bạn viết một đoạn văn bản ngắn (3-5 câu) trả lời giả định
 cho câu hỏi của người dùng, như thể đoạn đó được trích từ một tài liệu chính sách
@@ -73,35 +71,27 @@ def _generate_hypothetical_document(query: str) -> str:
     embed câu trả lời đó thường bắt được các chunk liên quan tốt hơn embed
     thẳng câu hỏi gốc — đặc biệt hữu ích khi câu hỏi ngắn/mơ hồ.
 
-    Không có OPENROUTER_API_KEY/OPENAI_API_KEY → fallback: trả lại chính query
+    Không có OPENAI_API_KEY → fallback: trả lại chính query
     gốc, để semantic_search_hyde() suy biến về hành vi giống semantic_search()
     thường thay vì crash pipeline.
     """
-    openrouter_key = os.getenv("OPENROUTER_API_KEY")
     openai_key = os.getenv("OPENAI_API_KEY")
-    if not openrouter_key and not openai_key:
+    if not openai_key:
         return query
 
     try:
         from openai import OpenAI
 
-        if openrouter_key:
-            client = OpenAI(api_key=openrouter_key, base_url="https://openrouter.ai/api/v1")
-            model = HYDE_MODEL_OPENROUTER
-        else:
-            client = OpenAI(api_key=openai_key)
-            model = HYDE_MODEL_OPENAI
+        client = OpenAI(api_key=openai_key)
 
-        response = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": HYDE_SYSTEM_PROMPT},
-                {"role": "user", "content": query},
-            ],
+        response = client.responses.create(
+            model=HYDE_MODEL_OPENAI,
+            instructions=HYDE_SYSTEM_PROMPT,
+            input=query,
             temperature=0.3,
-            max_tokens=200,
+            max_output_tokens=200,
         )
-        hypothetical = (response.choices[0].message.content or "").strip()
+        hypothetical = (response.output_text or "").strip()
         return hypothetical or query
     except Exception as e:
         print(f"  ⚠ HyDE generation lỗi ({e}), fallback về embed query gốc")
@@ -143,13 +133,14 @@ def _query_collection(query_vector: list[float], top_k: int) -> list[dict]:
         include=["documents", "metadatas", "distances"],
     )
 
-    # ChromaDB với hnsw:space=cosine trả về cosine DISTANCE [0, 2]
-    # Cosine similarity = 1 - (cosine distance / 2) để normalize về [0, 1]
+    # ChromaDB với hnsw:space=cosine trả về distance = 1 - cosine similarity.
+    # Clamp về [0, 1] để threshold fallback có ý nghĩa ổn định; chia distance
+    # cho 2 ở đây sẽ làm score bị thổi phồng và khiến query lạc đề khó fallback.
     output = []
     for doc, meta, dist in zip(
         results["documents"][0], results["metadatas"][0], results["distances"][0]
     ):
-        score = max(0.0, 1.0 - dist / 2.0)
+        score = max(0.0, min(1.0, 1.0 - dist))
         output.append({
             "content": doc,
             "score": round(score, 4),

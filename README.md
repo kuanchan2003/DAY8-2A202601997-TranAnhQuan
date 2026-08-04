@@ -530,10 +530,10 @@ run_dashboard()
 
 #### Deliverable Evaluation
 
-- [ ] File `group_project/evaluation/golden_dataset.json` — 15+ cặp Q&A
-- [ ] File `group_project/evaluation/eval_pipeline.py` — script chạy evaluation
-- [ ] File `group_project/evaluation/results.md` — bảng điểm + phân tích
-- [ ] So sánh A/B ít nhất 2 configs
+- [x] File `group_project/evaluation/golden_dataset.json` — 17 cặp Q&A
+- [x] File `group_project/evaluation/eval_pipeline.py` — 4 metrics bằng OpenAI LLM-as-judge
+- [x] File `group_project/evaluation/results.md` — bảng điểm + phân tích worst performers
+- [x] So sánh A/B: hybrid_rerank và dense_only
 
 ---
 
@@ -549,9 +549,23 @@ run_dashboard()
 
 ### Kiến Trúc Hệ Thống
 
+```text
+PDF/Website → Markdown → Chunking
+                         ├─ OpenAI Embedding → ChromaDB Semantic Search ─┐
+                         └─ BM25 Lexical Search ─────────────────────────┤
+                                                                         ▼
+                                                               RRF Fusion/Reranking
+                                                                         │
+                                                       cosine < 0.48 → Vectorless Fallback
+                                                                         │
+                                                                         ▼
+                                                      OpenAI Responses API + Citation
+                                                                         │
+                                                                         ▼
+                                                               Streamlit Chatbot
 ```
-[Vẽ diagram kiến trúc ở đây]
-```
+
+Chi tiết xem `group_project/README.md` và `group_project/FINAL_REPORT.md`.
 
 ---
 
@@ -559,10 +573,11 @@ run_dashboard()
 
 | Thành viên | MSSV | Nhiệm vụ | Trạng thái |
 |-----------|------|----------|------------|
-| | | | |
-| | | | |
-| | | | |
-| | | | |
+| Trần Anh Quân | 2A202601997 | Role 1 — Team Leader & RAG Architect | Hoàn thành |
+| Lê Hà Hải Vân | 2A202601587 | Role 2 — Data & Dense Search Developer | Hoàn thành |
+| Tạ Minh Đức | 2A202601497 | Role 3 — Sparse Search & Advanced Reranking Developer | Hoàn thành |
+| Phạm Thành Long | 2A202601259 | Role 4 — Frontend & Chatbot Developer | Hoàn thành |
+| Nguyễn Trần Quang Mạnh | 2A202601035 | Role 5 — Evaluation & QA Engineer | Hoàn thành |
 
 ---
 
