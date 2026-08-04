@@ -35,7 +35,6 @@ load_dotenv()
 
 PAGEINDEX_API_KEY = os.getenv("PAGEINDEX_API_KEY", "")
 STANDARDIZED_DIR = Path(__file__).parent.parent / "data" / "standardized"
-<<<<<<< HEAD
 PROJECT_DIR = Path(__file__).parent.parent
 UPLOAD_DIR = PROJECT_DIR / "data" / "pageindex_uploads"
 DOCUMENTS_FILE = PROJECT_DIR / "data" / "pageindex_documents.json"
@@ -78,14 +77,12 @@ def _markdown_to_pdf(md_file: Path) -> Path:
         pdf.multi_cell(0, 6, text=line or " ")
     pdf.output(str(pdf_path))
     return pdf_path
-=======
 PDF_STAGING_DIR = Path(__file__).parent.parent / "data" / "pageindex_pdf"
 DOC_IDS_FILE = Path(__file__).parent.parent / "data" / "pageindex_doc_ids.json"
 
 # Font Unicode có sẵn trên Windows, hỗ trợ dấu tiếng Việt (core font Helvetica của
 # fpdf2 chỉ hỗ trợ latin-1 → mất dấu). Nếu không tìm thấy, fallback về Helvetica.
 _UNICODE_FONT_PATH = Path(r"C:\Windows\Fonts\tahoma.ttf")
->>>>>>> 23adc0f341f75638fc69ab0df8cad2f0dd5dca9e
 
 
 def _wrap_long_tokens(line: str, max_len: int = 25) -> str:
@@ -159,7 +156,6 @@ def upload_documents() -> dict:
     Returns:
         dict {relative_md_path: doc_id}
     """
-<<<<<<< HEAD
     md_files = [p for p in STANDARDIZED_DIR.rglob("*.md") if p.stat().st_size]
     if not md_files:
         raise RuntimeError(
@@ -194,7 +190,6 @@ def _iter_relevant_items(value):
     elif isinstance(value, list):
         for child in value:
             yield from _iter_relevant_items(child)
-=======
     if not PAGEINDEX_API_KEY:
         raise NotImplementedError(
             "PAGEINDEX_API_KEY chưa được set trong .env — đăng ký tại https://pageindex.ai/"
@@ -236,7 +231,7 @@ def _wait_for_retrieval(client, retrieval_id: str, timeout_s: int = 60, poll_int
         time.sleep(poll_interval_s)
         elapsed += poll_interval_s
     raise TimeoutError(f"PageIndex retrieval {retrieval_id} không hoàn thành sau {timeout_s}s")
->>>>>>> 23adc0f341f75638fc69ab0df8cad2f0dd5dca9e
+
 
 
 def pageindex_search(query: str, top_k: int = 5) -> list[dict]:
@@ -256,7 +251,6 @@ def pageindex_search(query: str, top_k: int = 5) -> list[dict]:
             'source': 'pageindex'   # Đánh dấu nguồn retrieval
         }
     """
-<<<<<<< HEAD
     if not isinstance(query, str) or not query.strip():
         raise ValueError("query phải là chuỗi không rỗng")
     if top_k <= 0:
@@ -303,7 +297,6 @@ def pageindex_search(query: str, top_k: int = 5) -> list[dict]:
                             "page": item.get("page_index"),
                             "doc_id": doc_id,
                             "document": document.get("source"),
-=======
     if not PAGEINDEX_API_KEY:
         raise NotImplementedError(
             "PAGEINDEX_API_KEY chưa được set trong .env — đăng ký tại https://pageindex.ai/"
@@ -336,15 +329,12 @@ def pageindex_search(query: str, top_k: int = 5) -> list[dict]:
                         "metadata": {
                             "source": rel_path,
                             "section": item.get("section_title"),
->>>>>>> 23adc0f341f75638fc69ab0df8cad2f0dd5dca9e
+
                         },
                         "source": "pageindex",
                     })
 
-<<<<<<< HEAD
-=======
-    results.sort(key=lambda r: r["score"], reverse=True)
->>>>>>> 23adc0f341f75638fc69ab0df8cad2f0dd5dca9e
+
     return results[:top_k]
 
 
