@@ -40,23 +40,48 @@ CHROMA_DIR = Path(__file__).parent.parent / "chroma_db"
 # CONFIGURATION — Giải thích lựa chọn của bạn trong comment
 # =============================================================================
 
-# TODO: Chọn chunking strategy và giải thích vì sao
-CHUNK_SIZE = 500        # Vì sao chọn 500? ...
-CHUNK_OVERLAP = 50      # Vì sao chọn 50? ...
+# Chọn RecursiveCharacterTextSplitter vì:
+# - An toàn, phổ biến, phù hợp với mọi loại văn bản
+# - Tự động ưu tiên tách tại ranh giới ngữ nghĩa tự nhiên (đoạn văn, câu, từ)
+# - chunk_size=800 đủ context cho một đoạn văn hoàn chỉnh
+# - chunk_overlap=100 đảm bảo không bị mất thông tin tại ranh giới chunk
+CHUNK_SIZE = 800        # 800 ký tự: vừa đủ context, không quá dài gây lost-in-the-middle
+CHUNK_OVERLAP = 100     # 100 ký tự overlap: đảm bảo câu/ý không bị cắt đứt giữa 2 chunk
 CHUNKING_METHOD = "recursive"  # "recursive" | "markdown_header" | "semantic"
 
-# TODO: Chọn embedding model và giải thích
-EMBEDDING_MODEL = "BAAI/bge-m3"  # Vì sao? Multilingual, tốt cho tiếng Việt lẫn tiếng Anh
+# Chọn BAAI/bge-m3 vì:
+# - Multilingual: tốt cho cả tiếng Việt lẫn tiếng Anh (corpus này có cả hai)
+# - 1024 dimensions: đủ mạnh để phân biệt ngữ nghĩa chi tiết
+# - Open-source, chạy local không cần API key
+EMBEDDING_MODEL = "BAAI/bge-m3"  # Multilingual, tốt cho tiếng Việt lẫn tiếng Anh
 EMBEDDING_DIM = 1024
 
-# TODO: Chọn vector store
-VECTOR_STORE = "chromadb"  # "chromadb" | "weaviate" | "faiss"
+# ChromaDB: đơn giản, local persistent, không cần Docker, dễ dùng
+VECTOR_STORE = "chromadb"
 COLLECTION_NAME = "university_services_docs"
 
 
 # =============================================================================
 # IMPLEMENTATION
 # =============================================================================
+
+def get_embedding_model():
+    """Lazy-load the embedding model (singleton)."""
+    from sentence_transformers import SentenceTransformer
+    return SentenceTransformer(EMBEDDING_MODEL)
+
+
+def get_collection():
+    """Lấy ChromaDB collection (lazy init)."""
+    import chromadb
+    CHROMA_DIR.mkdir(parents=True, exist_ok=True)
+    client = chromadb.PersistentClient(path=str(CHROMA_DIR))
+    collection = client.get_or_create_collection(
+        name=COLLECTION_NAME,
+        metadata={"hnsw:space": "cosine"},
+    )
+    return collection
+
 
 def load_documents() -> list[dict]:
     """
@@ -65,93 +90,95 @@ def load_documents() -> list[dict]:
     Returns:
         List of {'content': str, 'metadata': {'source': str, 'type': str}}
     """
-    # TODO: Iterate qua STANDARDIZED_DIR, đọc .md files
-    # documents = []
-    # for md_file in STANDARDIZED_DIR.rglob("*.md"):
-    #     content = md_file.read_text(encoding="utf-8")
-    #     doc_type = "legal" if "legal" in str(md_file) else "news"
-    #     documents.append({
-    #         "content": content,
-    #         "metadata": {"source": md_file.name, "type": doc_type}
-    #     })
-    # return documents
-    raise NotImplementedError("Implement load_documents")
+    documents = []
+    for md_file in STANDARDIZED_DIR.rglob("*.md"):
+        content = md_file.read_text(encoding="utf-8")
+        doc_type = "legal" if "legal" in str(md_file) else "news"
+        documents.append({
+            "content": content,
+            "metadata": {
+                "source": md_file.name,
+                "type": doc_type,
+                "path": str(md_file.relative_to(STANDARDIZED_DIR)),
+            }
+        })
+    return documents
 
 
 def chunk_documents(documents: list[dict]) -> list[dict]:
     """
-    Chunk documents theo strategy đã chọn.
+    Chunk documents theo RecursiveCharacterTextSplitter.
 
     Returns:
         List of {'content': str, 'metadata': dict} — mỗi item là 1 chunk
     """
-    # TODO: Implement chunking
-    #
-    # Ví dụ với RecursiveCharacterTextSplitter:
-    # from langchain_text_splitters import RecursiveCharacterTextSplitter
-    #
-    # splitter = RecursiveCharacterTextSplitter(
-    #     chunk_size=CHUNK_SIZE,
-    #     chunk_overlap=CHUNK_OVERLAP,
-    #     separators=["\n\n", "\n", ". ", " ", ""]
-    # )
-    # chunks = []
-    # for doc in documents:
-    #     splits = splitter.split_text(doc["content"])
-    #     for i, chunk_text in enumerate(splits):
-    #         chunks.append({
-    #             "content": chunk_text,
-    #             "metadata": {**doc["metadata"], "chunk_index": i}
-    #         })
-    # return chunks
-    raise NotImplementedError("Implement chunk_documents")
+    from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+    # RecursiveCharacterTextSplitter ưu tiên tách tại ranh giới tự nhiên:
+    # paragraph > newline > sentence > space > character
+    splitter = RecursiveCharacterTextSplitter(
+        chunk_size=CHUNK_SIZE,
+        chunk_overlap=CHUNK_OVERLAP,
+        separators=["\n\n", "\n", ". ", " ", ""]
+    )
+
+    chunks = []
+    for doc in documents:
+        splits = splitter.split_text(doc["content"])
+        for i, chunk_text in enumerate(splits):
+            chunks.append({
+                "content": chunk_text,
+                "metadata": {**doc["metadata"], "chunk_index": i}
+            })
+    return chunks
 
 
 def embed_chunks(chunks: list[dict]) -> list[dict]:
     """
-    Embed toàn bộ chunks bằng model đã chọn.
+    Embed toàn bộ chunks bằng BAAI/bge-m3.
 
     Returns:
         Mỗi chunk dict được thêm key 'embedding': list[float]
     """
-    # TODO: Implement embedding
-    #
-    # Ví dụ với sentence-transformers:
-    # from sentence_transformers import SentenceTransformer
-    #
-    # model = SentenceTransformer(EMBEDDING_MODEL)
-    # texts = [c["content"] for c in chunks]
-    # embeddings = model.encode(texts, show_progress_bar=True)
-    # for chunk, emb in zip(chunks, embeddings):
-    #     chunk["embedding"] = emb.tolist()
-    # return chunks
-    raise NotImplementedError("Implement embed_chunks")
+    model = get_embedding_model()
+    texts = [c["content"] for c in chunks]
+    print(f"  Embedding {len(texts)} chunks với model {EMBEDDING_MODEL}...")
+    embeddings = model.encode(texts, show_progress_bar=True, batch_size=32)
+    for chunk, emb in zip(chunks, embeddings):
+        chunk["embedding"] = emb.tolist()
+    return chunks
 
 
 def index_to_vectorstore(chunks: list[dict]):
     """
-    Lưu chunks vào vector store đã chọn.
+    Lưu chunks vào ChromaDB.
     """
-    # TODO: Implement indexing
-    #
-    # Ví dụ với ChromaDB:
-    # import chromadb
-    #
-    # CHROMA_DIR.mkdir(parents=True, exist_ok=True)
-    # client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-    # collection = client.get_or_create_collection(
-    #     name=COLLECTION_NAME,
-    #     metadata={"hnsw:space": "cosine"},
-    # )
-    #
-    # ids = [f"{c['metadata']['source']}_chunk_{c['metadata']['chunk_index']}" for c in chunks]
-    # collection.upsert(
-    #     ids=ids,
-    #     documents=[c["content"] for c in chunks],
-    #     embeddings=[c["embedding"] for c in chunks],
-    #     metadatas=[c["metadata"] for c in chunks],
-    # )
-    raise NotImplementedError("Implement index_to_vectorstore")
+    collection = get_collection()
+
+    # Build IDs, documents, embeddings, metadatas
+    ids = []
+    for c in chunks:
+        src = c["metadata"].get("source", "unknown")
+        idx = c["metadata"].get("chunk_index", 0)
+        ids.append(f"{src}_chunk_{idx}")
+
+    # ChromaDB upsert in batches (max 5461 items per batch)
+    batch_size = 500
+    total = len(chunks)
+    for start in range(0, total, batch_size):
+        end = min(start + batch_size, total)
+        batch_chunks = chunks[start:end]
+        batch_ids = ids[start:end]
+
+        collection.upsert(
+            ids=batch_ids,
+            documents=[c["content"] for c in batch_chunks],
+            embeddings=[c["embedding"] for c in batch_chunks],
+            metadatas=[c["metadata"] for c in batch_chunks],
+        )
+        print(f"  Indexed {end}/{total} chunks...")
+
+    print(f"  ✓ Total in collection: {collection.count()} chunks")
 
 
 def run_pipeline():
@@ -166,6 +193,10 @@ def run_pipeline():
     docs = load_documents()
     print(f"\n✓ Loaded {len(docs)} documents")
 
+    if not docs:
+        print("⚠ Không có documents! Hãy chạy Task 1, 2, 3 trước.")
+        return
+
     chunks = chunk_documents(docs)
     print(f"✓ Created {len(chunks)} chunks")
 
@@ -174,6 +205,7 @@ def run_pipeline():
 
     index_to_vectorstore(chunks)
     print("✓ Indexed to vector store")
+    print(f"\n✓ Done! ChromaDB at: {CHROMA_DIR}")
 
 
 if __name__ == "__main__":
