@@ -37,8 +37,11 @@ TOP_P = 0.9
 # Chọn 0.3 vì: RAG cần factual, ít sáng tạo
 TEMPERATURE = 0.3
 
-# TODO: Chọn LLM model (OpenRouter model ID)
-LLM_MODEL = "openai/gpt-4o-mini"  # hoặc model ":free" nếu chưa có credit
+# Có thể đổi model qua .env mà không sửa code.
+OPENROUTER_MODEL = os.getenv("OPENROUTER_MODEL", "openai/gpt-4o-mini")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+
+NO_EVIDENCE_ANSWER = "Tôi không thể xác minh thông tin này từ nguồn hiện có"
 
 
 # =============================================================================
@@ -77,15 +80,13 @@ def reorder_for_llm(chunks: list[dict]) -> list[dict]:
     Returns:
         List reordered để maximize LLM attention.
     """
-    # TODO: Implement reordering
-    #
-    # if len(chunks) <= 2:
-    #     return chunks
-    #
-    # front = chunks[::2]   # index 0, 2, 4 -> đặt ở đầu
-    # back = chunks[1::2]   # index 1, 3    -> đặt ở cuối (reversed)
-    # return front + back[::-1]
-    raise NotImplementedError("Implement reorder_for_llm")
+    if not chunks:
+        return []
+    # Tạo list mới để không thay đổi list kết quả retrieval của caller.
+    ordered = list(chunks)
+    front = ordered[::2]
+    back = ordered[1::2]
+    return front + back[::-1]
 
 
 # =============================================================================
@@ -103,18 +104,46 @@ def format_context(chunks: list[dict]) -> str:
     Returns:
         Formatted context string.
     """
-    # TODO: Implement context formatting
-    #
-    # context_parts = []
-    # for i, chunk in enumerate(chunks, 1):
-    #     source = chunk.get("metadata", {}).get("source", f"Source {i}")
-    #     doc_type = chunk.get("metadata", {}).get("type", "unknown")
-    #     context_parts.append(
-    #         f"[Document {i} | Source: {source} | Type: {doc_type}]\n"
-    #         f"{chunk['content']}\n"
-    #     )
-    # return "\n---\n".join(context_parts)
-    raise NotImplementedError("Implement format_context")
+    context_parts = []
+    for i, chunk in enumerate(chunks, 1):
+        content = str(chunk.get("content", "")).strip()
+        if not content:
+            continue
+        metadata = chunk.get("metadata") or {}
+        source = (
+            metadata.get("source")
+            or metadata.get("file_name")
+            or metadata.get("document")
+            or f"Source {i}"
+        )
+        year = metadata.get("year") or metadata.get("date") or "không rõ năm"
+        doc_type = metadata.get("type", "unknown")
+        context_parts.append(
+            f"[Document {i} | Source: {source} | Year: {year} | Type: {doc_type}]\n"
+            f"Citation bắt buộc khi dùng tài liệu này: [{source}, {year}]\n"
+            f"{content}"
+        )
+    return "\n\n---\n\n".join(context_parts)
+
+
+def _create_llm_client():
+    """Khởi tạo OpenAI-compatible client theo API key hiện có."""
+    from openai import OpenAI
+
+    openrouter_key = os.getenv("OPENROUTER_API_KEY")
+    if openrouter_key:
+        return (
+            OpenAI(api_key=openrouter_key, base_url="https://openrouter.ai/api/v1"),
+            OPENROUTER_MODEL,
+        )
+
+    openai_key = os.getenv("OPENAI_API_KEY")
+    if openai_key:
+        return OpenAI(api_key=openai_key), OPENAI_MODEL
+
+    raise RuntimeError(
+        "Thiếu OPENROUTER_API_KEY hoặc OPENAI_API_KEY trong file .env"
+    )
 
 
 # =============================================================================
@@ -143,44 +172,60 @@ def generate_with_citation(query: str, top_k: int = TOP_K) -> dict:
             'retrieval_source': str  # 'hybrid' hoặc 'pageindex'
         }
     """
-    # TODO: Implement generation pipeline
-    #
-    # # Step 1: Retrieve
-    # chunks = retrieve(query, top_k=top_k)
-    #
-    # # Step 2: Reorder
-    # reordered = reorder_for_llm(chunks)
-    #
-    # # Step 3: Format context
-    # context = format_context(reordered)
-    #
-    # # Step 4: Build prompt
-    # user_message = f"""Context:\n{context}\n\n---\n\nQuestion: {query}"""
-    #
-    # # Step 5: Call LLM (OpenRouter — OpenAI-compatible API)
-    # from openai import OpenAI
-    # api_key = os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY")
-    # client = OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1")
-    #
-    # response = client.chat.completions.create(
-    #     model=LLM_MODEL,
-    #     messages=[
-    #         {"role": "system", "content": SYSTEM_PROMPT},
-    #         {"role": "user", "content": user_message}
-    #     ],
-    #     temperature=TEMPERATURE,
-    #     top_p=TOP_P,
-    # )
-    #
-    # answer = response.choices[0].message.content
-    #
-    # # Step 6: Return
-    # return {
-    #     "answer": answer,
-    #     "sources": chunks,
-    #     "retrieval_source": chunks[0].get("source", "hybrid") if chunks else "none"
-    # }
-    raise NotImplementedError("Implement generate_with_citation")
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("query phải là chuỗi không rỗng")
+    if not isinstance(top_k, int) or top_k <= 0:
+        raise ValueError("top_k phải là số nguyên dương")
+
+    chunks = retrieve(query.strip(), top_k=top_k)
+    if not chunks:
+        return {
+            "answer": NO_EVIDENCE_ANSWER,
+            "sources": [],
+            "retrieval_source": "none",
+        }
+
+    reordered = reorder_for_llm(chunks)
+    context = format_context(reordered)
+    if not context:
+        return {
+            "answer": NO_EVIDENCE_ANSWER,
+            "sources": [],
+            "retrieval_source": "none",
+        }
+
+    user_message = (
+        "CONTEXT ĐƯỢC PHÉP SỬ DỤNG:\n"
+        f"{context}\n\n---\n\n"
+        f"CÂU HỎI: {query.strip()}\n\n"
+        "Hãy trả lời chỉ từ context và đặt citation [Nguồn, Năm] ngay sau "
+        "mỗi thông tin thực tế."
+    )
+    client, model = _create_llm_client()
+    response = client.chat.completions.create(
+        model=model,
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": user_message},
+        ],
+        temperature=TEMPERATURE,
+        top_p=TOP_P,
+    )
+    answer = (response.choices[0].message.content or "").strip()
+    if not answer:
+        answer = NO_EVIDENCE_ANSWER
+
+    retrieval_sources = {
+        chunk.get("source", "hybrid") for chunk in reordered
+    }
+    retrieval_source = (
+        retrieval_sources.pop() if len(retrieval_sources) == 1 else "mixed"
+    )
+    return {
+        "answer": answer,
+        "sources": reordered,
+        "retrieval_source": retrieval_source,
+    }
 
 
 if __name__ == "__main__":

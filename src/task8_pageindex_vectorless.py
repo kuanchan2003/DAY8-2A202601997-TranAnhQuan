@@ -12,26 +12,30 @@ Cài đặt:
 
 Hướng dẫn:
     1. Đăng ký account tại pageindex.ai
-    2. Lấy API key
-    3. Upload documents
-    4. Query sử dụng PageIndex API
+    2. Lấy API key, set PAGEINDEX_API_KEY trong .env
+    3. Chạy `python -m src.task8_pageindex_vectorless` để upload documents + test query
 
 Lưu ý: API `/retrieval` của PageIndex hiện đã deprecated (vẫn hoạt động, nhưng response
 có field "deprecation" cảnh báo) và trả kết quả trong "retrieved_nodes" — mỗi node có
-"relevant_contents": list[list[{section_title, relevant_content}]]. In response thật ra
-(json.dumps(...)) trước khi viết logic parse, đừng đoán schema từ ví dụ code cũ.
+"relevant_contents": list[list[{section_title, relevant_content}]].
+
+PageIndex chỉ nhận PDF (không nhận .md trực tiếp) — upload_documents() convert markdown
+sang PDF bằng fpdf2 trước, dùng font Tahoma (Windows) để giữ được dấu tiếng Việt thay vì
+font core Helvetica (chỉ hỗ trợ latin-1, sẽ làm hỏng chữ có dấu).
 """
 
 import json
 import os
 import time
 from pathlib import Path
+
 from dotenv import load_dotenv
 
 load_dotenv()
 
 PAGEINDEX_API_KEY = os.getenv("PAGEINDEX_API_KEY", "")
 STANDARDIZED_DIR = Path(__file__).parent.parent / "data" / "standardized"
+<<<<<<< HEAD
 PROJECT_DIR = Path(__file__).parent.parent
 UPLOAD_DIR = PROJECT_DIR / "data" / "pageindex_uploads"
 DOCUMENTS_FILE = PROJECT_DIR / "data" / "pageindex_documents.json"
@@ -74,12 +78,88 @@ def _markdown_to_pdf(md_file: Path) -> Path:
         pdf.multi_cell(0, 6, text=line or " ")
     pdf.output(str(pdf_path))
     return pdf_path
+=======
+PDF_STAGING_DIR = Path(__file__).parent.parent / "data" / "pageindex_pdf"
+DOC_IDS_FILE = Path(__file__).parent.parent / "data" / "pageindex_doc_ids.json"
+
+# Font Unicode có sẵn trên Windows, hỗ trợ dấu tiếng Việt (core font Helvetica của
+# fpdf2 chỉ hỗ trợ latin-1 → mất dấu). Nếu không tìm thấy, fallback về Helvetica.
+_UNICODE_FONT_PATH = Path(r"C:\Windows\Fonts\tahoma.ttf")
+>>>>>>> 23adc0f341f75638fc69ab0df8cad2f0dd5dca9e
 
 
-def upload_documents():
+def _wrap_long_tokens(line: str, max_len: int = 25) -> str:
+    """Chèn khoảng trắng vào các "từ" quá dài (không có space) — vd dot-leader kiểu
+    ToC "Payment Methods ....................." — vì fpdf2 chỉ wrap tại space và sẽ
+    lỗi FPDFException nếu 1 token dài hơn bề rộng trang."""
+    words = line.split(" ")
+    fixed = []
+    for w in words:
+        if len(w) > max_len:
+            fixed.extend(w[i:i + max_len] for i in range(0, len(w), max_len))
+        else:
+            fixed.append(w)
+    return " ".join(fixed)
+
+
+def _markdown_to_pdf(md_path: Path, pdf_path: Path) -> None:
+    """Convert 1 file markdown sang PDF đơn giản (giữ nguyên text, bỏ syntax markdown)."""
+    from fpdf import FPDF
+
+    text = md_path.read_text(encoding="utf-8")
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    if _UNICODE_FONT_PATH.exists():
+        pdf.add_font("Tahoma", "", str(_UNICODE_FONT_PATH))
+        pdf.set_font("Tahoma", size=11)
+        encode = lambda s: s  # noqa: E731 — unicode font, không cần fallback encode
+    else:
+        pdf.set_font("Helvetica", size=11)
+        encode = lambda s: s.encode("latin-1", errors="replace").decode("latin-1")  # noqa: E731
+
+    for line in text.split("\n"):
+        # set_x trước mỗi dòng: nếu lần thử trước đó raise exception giữa chừng,
+        # con trỏ x của fpdf2 có thể bị kẹt gần mép phải trang, khiến MỌI lần thử
+        # sau đó (kể cả với token rất ngắn) đều lỗi "not enough horizontal space".
+        pdf.set_x(pdf.l_margin)
+        safe_line = encode(_wrap_long_tokens(line)) or " "
+        try:
+            pdf.multi_cell(0, 6, safe_line)
+        except Exception:
+            # Vẫn còn 1 token quá dài cho page width hiện tại (vd URL rất dài) —
+            # chẻ nhỏ hơn nữa thay vì để cả file conversion crash vì 1 dòng.
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(0, 6, encode(_wrap_long_tokens(line, max_len=10)) or " ")
+
+    pdf.output(str(pdf_path))
+
+
+def _load_doc_ids() -> dict:
+    if DOC_IDS_FILE.exists():
+        return json.loads(DOC_IDS_FILE.read_text(encoding="utf-8"))
+    return {}
+
+
+def _save_doc_ids(doc_ids: dict) -> None:
+    DOC_IDS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    DOC_IDS_FILE.write_text(json.dumps(doc_ids, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def upload_documents() -> dict:
     """
-    Upload toàn bộ markdown documents lên PageIndex.
+    Upload toàn bộ markdown documents (data/standardized/) lên PageIndex.
+
+    Convert từng .md sang PDF tạm (data/pageindex_pdf/), submit lên PageIndex,
+    lưu doc_id trả về vào data/pageindex_doc_ids.json để pageindex_search()
+    dùng lại mà không cần upload lại mỗi lần.
+
+    Returns:
+        dict {relative_md_path: doc_id}
     """
+<<<<<<< HEAD
     md_files = [p for p in STANDARDIZED_DIR.rglob("*.md") if p.stat().st_size]
     if not md_files:
         raise RuntimeError(
@@ -114,6 +194,49 @@ def _iter_relevant_items(value):
     elif isinstance(value, list):
         for child in value:
             yield from _iter_relevant_items(child)
+=======
+    if not PAGEINDEX_API_KEY:
+        raise NotImplementedError(
+            "PAGEINDEX_API_KEY chưa được set trong .env — đăng ký tại https://pageindex.ai/"
+        )
+
+    from pageindex.client import PageIndexClient
+
+    client = PageIndexClient(api_key=PAGEINDEX_API_KEY)
+    PDF_STAGING_DIR.mkdir(parents=True, exist_ok=True)
+
+    doc_ids = _load_doc_ids()
+    md_files = sorted(STANDARDIZED_DIR.rglob("*.md"))
+
+    for md_file in md_files:
+        rel_path = str(md_file.relative_to(STANDARDIZED_DIR))
+        if rel_path in doc_ids:
+            print(f"  ↷ Skip (đã upload): {rel_path}")
+            continue
+
+        pdf_path = PDF_STAGING_DIR / f"{md_file.stem}.pdf"
+        _markdown_to_pdf(md_file, pdf_path)
+
+        resp = client.submit_document(str(pdf_path))
+        doc_id = resp.get("doc_id") or resp.get("id")
+        doc_ids[rel_path] = doc_id
+        print(f"  ✓ Uploaded: {rel_path} -> {doc_id}")
+
+    _save_doc_ids(doc_ids)
+    return doc_ids
+
+
+def _wait_for_retrieval(client, retrieval_id: str, timeout_s: int = 60, poll_interval_s: int = 3) -> dict:
+    """Poll get_retrieval() cho đến khi status == 'completed' hoặc hết timeout."""
+    elapsed = 0
+    while elapsed < timeout_s:
+        result = client.get_retrieval(retrieval_id)
+        if result.get("status") == "completed":
+            return result
+        time.sleep(poll_interval_s)
+        elapsed += poll_interval_s
+    raise TimeoutError(f"PageIndex retrieval {retrieval_id} không hoàn thành sau {timeout_s}s")
+>>>>>>> 23adc0f341f75638fc69ab0df8cad2f0dd5dca9e
 
 
 def pageindex_search(query: str, top_k: int = 5) -> list[dict]:
@@ -133,6 +256,7 @@ def pageindex_search(query: str, top_k: int = 5) -> list[dict]:
             'source': 'pageindex'   # Đánh dấu nguồn retrieval
         }
     """
+<<<<<<< HEAD
     if not isinstance(query, str) or not query.strip():
         raise ValueError("query phải là chuỗi không rỗng")
     if top_k <= 0:
@@ -179,10 +303,48 @@ def pageindex_search(query: str, top_k: int = 5) -> list[dict]:
                             "page": item.get("page_index"),
                             "doc_id": doc_id,
                             "document": document.get("source"),
+=======
+    if not PAGEINDEX_API_KEY:
+        raise NotImplementedError(
+            "PAGEINDEX_API_KEY chưa được set trong .env — đăng ký tại https://pageindex.ai/"
+        )
+
+    doc_ids = _load_doc_ids()
+    if not doc_ids:
+        raise NotImplementedError("Chưa có document nào được upload — chạy upload_documents() trước")
+
+    from pageindex.client import PageIndexClient
+
+    client = PageIndexClient(api_key=PAGEINDEX_API_KEY)
+
+    results: list[dict] = []
+    rank = 0
+    for rel_path, doc_id in doc_ids.items():
+        submit_resp = client.submit_query(doc_id=doc_id, query=query)
+        retrieval_id = submit_resp.get("retrieval_id") or submit_resp.get("id")
+        retrieval = _wait_for_retrieval(client, retrieval_id)
+
+        for node in retrieval.get("retrieved_nodes", []):
+            for group in node.get("relevant_contents", []):
+                for item in group:
+                    rank += 1
+                    # PageIndex không trả score trực tiếp — gán theo thứ hạng
+                    # xuất hiện (giảm dần), tương tự cách RRF suy ra thứ hạng.
+                    results.append({
+                        "content": item.get("relevant_content", ""),
+                        "score": round(1.0 / rank, 4),
+                        "metadata": {
+                            "source": rel_path,
+                            "section": item.get("section_title"),
+>>>>>>> 23adc0f341f75638fc69ab0df8cad2f0dd5dca9e
                         },
                         "source": "pageindex",
                     })
 
+<<<<<<< HEAD
+=======
+    results.sort(key=lambda r: r["score"], reverse=True)
+>>>>>>> 23adc0f341f75638fc69ab0df8cad2f0dd5dca9e
     return results[:top_k]
 
 
