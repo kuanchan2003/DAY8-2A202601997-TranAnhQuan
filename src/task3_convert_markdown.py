@@ -19,8 +19,6 @@ Hướng dẫn:
 import json
 from pathlib import Path
 
-from markitdown import MarkItDown
-
 LANDING_DIR = Path(__file__).parent.parent / "data" / "landing"
 OUTPUT_DIR = Path(__file__).parent.parent / "data" / "standardized"
 
@@ -31,8 +29,14 @@ def convert_legal_docs():
     output_dir = OUTPUT_DIR / "legal"
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    if not legal_dir.exists():
+        print("  ⚠ Thư mục legal/ chưa tồn tại. Bỏ qua.")
+        return
+
+    from markitdown import MarkItDown
     md = MarkItDown()
 
+    converted = 0
     for filepath in legal_dir.iterdir():
         if filepath.suffix.lower() in (".pdf", ".docx", ".doc"):
             print(f"Converting: {filepath.name}")
@@ -48,7 +52,12 @@ def convert_news_articles():
     output_dir = OUTPUT_DIR / "news"
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    for filepath in news_dir.iterdir():
+    if not news_dir.exists():
+        print("  ⚠ Thư mục news/ chưa tồn tại. Bỏ qua.")
+        return
+
+    converted = 0
+    for filepath in sorted(news_dir.iterdir()):
         if filepath.suffix.lower() == ".json":
             print(f"Converting: {filepath.name}")
             data = json.loads(filepath.read_text(encoding="utf-8"))
@@ -76,7 +85,9 @@ def convert_all():
     print("\n--- News Articles ---")
     convert_news_articles()
 
-    print("\n✓ Done! Output tại:", OUTPUT_DIR)
+    # Count total output files
+    total_md = list(OUTPUT_DIR.rglob("*.md"))
+    print(f"\n✓ Done! {len(total_md)} markdown files created in: {OUTPUT_DIR}")
 
 
 if __name__ == "__main__":
