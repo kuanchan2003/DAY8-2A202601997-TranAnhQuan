@@ -1,17 +1,87 @@
 [
   {
-    "question": "Học phí hàng năm của chương trình Business tại RMIT Vietnam là bao nhiêu?",
-    "expected_answer": "Khoảng 375.840.000 VND mỗi năm (tùy chương trình cụ thể).",
-    "expected_context": "Trang Tuition Fees, mục Undergraduate Programs"
+    "question": "Lệ phí xét hồ sơ nhập học tại RMIT Việt Nam là bao nhiêu?",
+    "expected_answer": "2.000.000 VND, đóng tại quầy thu ngân RMIT hoặc chuyển khoản.",
+    "expected_context": "application-checklist-for-undergraduate-programs.md, mục Phần bắt buộc"
   },
   {
-    "question": "Học phí được thanh toán theo hình thức nào?",
-    "expected_answer": "Thanh toán theo từng học kỳ, tính theo từng môn học đã đăng ký.",
-    "expected_context": "Trang Tuition Fees, mục Payment Structure"
+    "question": "Chứng chỉ tiếng Anh (IELTS/TOEFL/PTE) nộp trong hồ sơ nhập học cần còn hạn trong bao lâu?",
+    "expected_answer": "Trong vòng hai năm kể từ ngày cấp.",
+    "expected_context": "application-checklist-for-undergraduate-programs.md, mục Các hồ sơ hỗ trợ"
   },
   {
-    "question": "Trường có cung cấp ký túc xá trong khuôn viên không?",
-    "expected_answer": "Không — trường không cung cấp chỗ ở trong khuôn viên, nhưng có đội ngũ hỗ trợ sinh viên tìm chỗ ở gần trường.",
-    "expected_context": "Trang Accommodation Services"
+    "question": "Học bạ lớp mấy cần nộp trong hồ sơ đăng ký nhập học bậc đại học?",
+    "expected_answer": "Học bạ lớp 10, 11, 12 (bản sao chứng thực kèm bản dịch tiếng Anh).",
+    "expected_context": "application-checklist-for-undergraduate-programs.md, mục Phần bắt buộc"
+  },
+  {
+    "question": "Sinh viên có anh/chị/em hoặc cha mẹ từng học tại RMIT Việt Nam thì được giảm bao nhiêu phần trăm học phí?",
+    "expected_answer": "5% học phí (Family Tuition fee assistance program).",
+    "expected_context": "student-fees-and-charges-guide-06-2026.md, mục 4.2 Family Tuition fee assistance program"
+  },
+  {
+    "question": "Cựu sinh viên RMIT (đã tốt nghiệp cử nhân/thạc sĩ) học tiếp một ngành khác được giảm bao nhiêu phần trăm học phí?",
+    "expected_answer": "10% học phí.",
+    "expected_context": "student-fees-and-charges-guide-06-2026.md, mục về ưu đãi học phí cho cựu sinh viên RMIT"
+  },
+  {
+    "question": "Chương trình hỗ trợ học phí cho sinh viên mới bậc Thạc sĩ (MBA, Thạc sĩ Kinh doanh quốc tế, Thạc sĩ Trí tuệ nhân tạo) giảm bao nhiêu phần trăm học phí?",
+    "expected_answer": "20% học phí cho toàn bộ chương trình học, áp dụng khi nhập học kỳ 2 hoặc kỳ 3 năm 2026.",
+    "expected_context": "student-fees-and-charges-guide-06-2026.md, mục 4.6 Tuition fee assistance program for master programs"
+  },
+  {
+    "question": "Điều kiện GPA tối thiểu để đủ điều kiện nhận ưu đãi học phí chương trình Thạc sĩ là gì?",
+    "expected_answer": "GPA tổng thể từ 3.0/4.0 (điểm đạt = 1) hoặc 75% (điểm đạt = 50%) trong bằng cấp dùng để xét tuyển.",
+    "expected_context": "student-fees-and-charges-guide-06-2026.md, mục 4.6, điều kiện đủ tiêu chuẩn"
+  },
+  {
+    "question": "Sinh viên học các lớp tiếng Anh cấp độ 0 đến cấp độ 4 được giảm bao nhiêu phần trăm học phí?",
+    "expected_answer": "25% học phí.",
+    "expected_context": "student-fees-and-charges-guide-06-2026.md, mục ưu đãi học phí chương trình tiếng Anh"
+  },
+  {
+    "question": "Sinh viên học các lớp tiếng Anh cấp độ 5 đến cấp độ 6 được giảm bao nhiêu phần trăm học phí?",
+    "expected_answer": "15% học phí.",
+    "expected_context": "student-fees-and-charges-guide-06-2026.md, mục ưu đãi học phí chương trình tiếng Anh"
+  },
+  {
+    "question": "Student Connect hoạt động vào những khung giờ nào trong tuần?",
+    "expected_answer": "8:30am - 5:30pm, thứ Hai đến thứ Sáu, trừ ngày lễ và ngày nghỉ của trường (áp dụng cho Webchat, Phone Service, và Walk-in service). Online Portal có thể log enquiry 24/7.",
+    "expected_context": "article_02.md (Student Connect - RMIT University)"
+  },
+  {
+    "question": "Văn phòng Student Connect tại cơ sở Hà Nội đặt ở đâu?",
+    "expected_answer": "Handi Resco Building, Floor 1, Room 1.1.009.",
+    "expected_context": "article_02.md (Student Connect - RMIT University)"
+  },
+  {
+    "question": "Số điện thoại của Student Connect (Phone Service) là gì?",
+    "expected_answer": "+84 28 3776 1306, nhấn phím 1.",
+    "expected_context": "article_02.md (Student Connect - RMIT University)"
+  },
+  {
+    "question": "Văn phòng Student Academic Success (SAS) đặt ở phòng nào và hoạt động giờ nào?",
+    "expected_answer": "Room 1.01.028, hoạt động thứ Hai đến thứ Sáu, 9am - 5pm.",
+    "expected_context": "article_03.md (Student Academic Success (SAS) - RMIT University)"
+  },
+  {
+    "question": "Sự kiện Library Friends 2026 diễn ra trong khoảng thời gian nào?",
+    "expected_answer": "Từ 02/03/2026 đến 26/10/2026.",
+    "expected_context": "article_04.md (Library Friends - RMIT University)"
+  },
+  {
+    "question": "Sự kiện World Questival 2026 diễn ra trong khoảng thời gian nào?",
+    "expected_answer": "Từ 28/04/2026 đến 15/08/2026.",
+    "expected_context": "article_05.md (World Questival - RMIT University)"
+  },
+  {
+    "question": "Đoàn công tác của RMIT's Centre for Urban Research đến thăm Việt Nam vào tháng nào, năm nào?",
+    "expected_answer": "Tháng 2 năm 2023 (February 2023).",
+    "expected_context": "avpi-policy-briefing-smart-and-sustainable-citites-in-vietnam.md, phần Visit from the Centre for Urban Research"
+  },
+  {
+    "question": "Trong hồ sơ nhập học, giấy tờ tùy thân nào cần nộp bản sao cho sinh viên quốc tế?",
+    "expected_answer": "Bản sao hộ chiếu (và visa nếu có).",
+    "expected_context": "application-checklist-for-undergraduate-programs.md, mục Phần bắt buộc"
   }
 ]
