@@ -1,0 +1,21 @@
+[project]
+name = "day8-2a202601997-trananhquan"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "chromadb>=0.5.0",
+    "fpdf2>=2.7.0",
+    "langchain-text-splitters>=0.2.0",
+    "markitdown[pdf]>=0.1.0",
+    "openai>=1.30.0",
+    "pageindex>=0.2.8",
+    "pytest>=7.0.0",
+    "python-dotenv>=1.0.0",
+    "rank-bm25>=0.2.2",
+    "streamlit>=1.35.0",
+]
+
+[project.optional-dependencies]
+crawling = ["crawl4ai>=0.3.0"]

@@ -8,9 +8,7 @@ Hướng dẫn:
     4. Yêu cầu LLM trả lời có citation
     5. Nếu không đủ evidence → "I cannot verify this information"
 
-Gợi ý LLM: OpenRouter có nhiều model gắn hậu tố ":free" không tính phí — xem
-https://openrouter.ai/models?max_price=0 — phù hợp nếu chưa có credit trả phí.
-Base URL: "https://openrouter.ai/api/v1", dùng chung interface với OpenAI SDK.
+Project này gọi trực tiếp OpenAI Responses API bằng OPENAI_API_KEY.
 """
 
 import os
@@ -37,8 +35,8 @@ TOP_P = 0.9
 # Chọn 0.3 vì: RAG cần factual, ít sáng tạo
 TEMPERATURE = 0.3
 
-# TODO: Chọn LLM model (OpenRouter model ID)
-LLM_MODEL = "openai/gpt-4o-mini"  # hoặc model ":free" nếu chưa có credit
+# Có thể override trong .env bằng OPENAI_MODEL mà không sửa code.
+LLM_MODEL_OPENAI = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
 
 
 # =============================================================================
@@ -77,15 +75,12 @@ def reorder_for_llm(chunks: list[dict]) -> list[dict]:
     Returns:
         List reordered để maximize LLM attention.
     """
-    # TODO: Implement reordering
-    #
-    # if len(chunks) <= 2:
-    #     return chunks
-    #
-    # front = chunks[::2]   # index 0, 2, 4 -> đặt ở đầu
-    # back = chunks[1::2]   # index 1, 3    -> đặt ở cuối (reversed)
-    # return front + back[::-1]
-    raise NotImplementedError("Implement reorder_for_llm")
+    if len(chunks) <= 2:
+        return chunks
+
+    front = chunks[::2]   # index 0, 2, 4 -> đặt ở đầu
+    back = chunks[1::2]   # index 1, 3    -> đặt ở cuối (reversed)
+    return front + back[::-1]
 
 
 # =============================================================================
@@ -103,25 +98,27 @@ def format_context(chunks: list[dict]) -> str:
     Returns:
         Formatted context string.
     """
-    # TODO: Implement context formatting
-    #
-    # context_parts = []
-    # for i, chunk in enumerate(chunks, 1):
-    #     source = chunk.get("metadata", {}).get("source", f"Source {i}")
-    #     doc_type = chunk.get("metadata", {}).get("type", "unknown")
-    #     context_parts.append(
-    #         f"[Document {i} | Source: {source} | Type: {doc_type}]\n"
-    #         f"{chunk['content']}\n"
-    #     )
-    # return "\n---\n".join(context_parts)
-    raise NotImplementedError("Implement format_context")
+    context_parts = []
+    for i, chunk in enumerate(chunks, 1):
+        source = chunk.get("metadata", {}).get("source", f"Source {i}")
+        doc_type = chunk.get("metadata", {}).get("type", "unknown")
+        context_parts.append(
+            f"[Document {i} | Source: {source} | Type: {doc_type}]\n"
+            f"{chunk['content']}\n"
+        )
+    return "\n---\n".join(context_parts)
 
 
 # =============================================================================
 # GENERATION
 # =============================================================================
 
-def generate_with_citation(query: str, top_k: int = TOP_K) -> dict:
+def generate_with_citation(
+    query: str,
+    top_k: int = TOP_K,
+    retrieval_fn=retrieve,
+    conversation_history: list[dict] | None = None,
+) -> dict:
     """
     End-to-end RAG generation có citation.
 
@@ -135,6 +132,13 @@ def generate_with_citation(query: str, top_k: int = TOP_K) -> dict:
 
     Args:
         query: Câu hỏi của user
+        top_k: Số chunks lấy về
+        retrieval_fn: Hàm retrieval dùng thay cho retrieve() mặc định — cho phép
+            group_project/evaluation/eval_pipeline.py so sánh A/B (vd dense-only
+            bằng semantic_search) mà không phải copy lại logic reorder/format/LLM.
+            Signature: (query: str, top_k: int) -> list[dict]
+        conversation_history: Các lượt chat trước. Chỉ lấy tối đa 6 lượt gần nhất
+            để làm rõ câu hỏi follow-up mà không làm prompt tăng vô hạn.
 
     Returns:
         {
@@ -143,44 +147,72 @@ def generate_with_citation(query: str, top_k: int = TOP_K) -> dict:
             'retrieval_source': str  # 'hybrid' hoặc 'pageindex'
         }
     """
-    # TODO: Implement generation pipeline
-    #
-    # # Step 1: Retrieve
-    # chunks = retrieve(query, top_k=top_k)
-    #
-    # # Step 2: Reorder
-    # reordered = reorder_for_llm(chunks)
-    #
-    # # Step 3: Format context
-    # context = format_context(reordered)
-    #
-    # # Step 4: Build prompt
-    # user_message = f"""Context:\n{context}\n\n---\n\nQuestion: {query}"""
-    #
-    # # Step 5: Call LLM (OpenRouter — OpenAI-compatible API)
-    # from openai import OpenAI
-    # api_key = os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY")
-    # client = OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1")
-    #
-    # response = client.chat.completions.create(
-    #     model=LLM_MODEL,
-    #     messages=[
-    #         {"role": "system", "content": SYSTEM_PROMPT},
-    #         {"role": "user", "content": user_message}
-    #     ],
-    #     temperature=TEMPERATURE,
-    #     top_p=TOP_P,
-    # )
-    #
-    # answer = response.choices[0].message.content
-    #
-    # # Step 6: Return
-    # return {
-    #     "answer": answer,
-    #     "sources": chunks,
-    #     "retrieval_source": chunks[0].get("source", "hybrid") if chunks else "none"
-    # }
-    raise NotImplementedError("Implement generate_with_citation")
+    if not isinstance(query, str) or not query.strip():
+        raise ValueError("query phải là chuỗi không rỗng")
+
+    history = (conversation_history or [])[-6:]
+    previous_user_turns = [
+        str(item.get("content", "")).strip()
+        for item in history
+        if item.get("role") == "user" and str(item.get("content", "")).strip()
+    ]
+    # Ghép ngữ cảnh hội thoại vào retrieval query giúp các câu như "còn ở Hà Nội?"
+    # vẫn tìm đúng chủ đề của lượt trước mà không cần thêm một API call rewrite query.
+    retrieval_query = "\n".join(previous_user_turns[-2:] + [query.strip()])
+
+    # Step 1: Retrieve
+    chunks = retrieval_fn(retrieval_query, top_k=top_k)
+
+    if not chunks:
+        return {
+            "answer": "Tôi không thể xác minh thông tin này từ nguồn hiện có",
+            "sources": [],
+            "retrieval_source": "none",
+        }
+
+    # Step 2: Reorder
+    reordered = reorder_for_llm(chunks)
+
+    # Step 3: Format context
+    context = format_context(reordered)
+
+    # Step 4: Build prompt
+    history_text = "\n".join(
+        f"{item.get('role', 'user')}: {item.get('content', '')}"
+        for item in history
+        if item.get("role") in {"user", "assistant"}
+    )
+    user_message = (
+        f"Lịch sử hội thoại gần nhất:\n{history_text or '(không có)'}\n\n"
+        f"Context:\n{context}\n\n---\n\nCâu hỏi hiện tại: {query.strip()}"
+    )
+
+    # Step 5: Call OpenAI Responses API.
+    from openai import OpenAI
+
+    openai_key = os.getenv("OPENAI_API_KEY")
+    if not openai_key:
+        raise RuntimeError("Thiếu OPENAI_API_KEY trong .env")
+    client = OpenAI(api_key=openai_key)
+
+    response = client.responses.create(
+        model=LLM_MODEL_OPENAI,
+        instructions=SYSTEM_PROMPT,
+        input=user_message,
+        temperature=TEMPERATURE,
+        top_p=TOP_P,
+    )
+
+    answer = response.output_text.strip()
+    if not answer:
+        answer = "Tôi không thể xác minh thông tin này từ nguồn hiện có"
+
+    # Step 6: Return
+    return {
+        "answer": answer,
+        "sources": chunks,
+        "retrieval_source": chunks[0].get("source", "hybrid") if chunks else "none",
+    }
 
 
 if __name__ == "__main__":
