@@ -19,9 +19,41 @@ Gợi ý chủ đề: thông báo tuyển sinh, sự kiện, dịch vụ thư vi
 import asyncio
 import json
 from datetime import datetime
+from html.parser import HTMLParser
 from pathlib import Path
 
 DATA_DIR = Path(__file__).parent.parent / "data" / "landing" / "news"
+
+
+class ArticleHTMLParser(HTMLParser):
+    """Extract readable text and the page title without extra dependencies."""
+
+    def __init__(self):
+        super().__init__()
+        self.in_title = False
+        self.ignored_depth = 0
+        self.title_parts = []
+        self.text_parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "title":
+            self.in_title = True
+        if tag in {"script", "style", "noscript", "svg"}:
+            self.ignored_depth += 1
+
+    def handle_endtag(self, tag):
+        if tag == "title":
+            self.in_title = False
+        if tag in {"script", "style", "noscript", "svg"} and self.ignored_depth:
+            self.ignored_depth -= 1
+
+    def handle_data(self, data):
+        text = " ".join(data.split())
+        if not text or self.ignored_depth:
+            return
+        if self.in_title:
+            self.title_parts.append(text)
+        self.text_parts.append(text)
 
 
 def setup_directory():

@@ -1,7 +1,7 @@
 """
 Task 5 — Semantic Search Module + HyDE (Hypothetical Document Embeddings).
 
-Viết module tìm kiếm ngữ nghĩa (dense retrieval) trên vector store.
+from __future__ import annotations
 
 Yêu cầu:
     - Input: query string + top_k
@@ -24,6 +24,10 @@ load_dotenv()
 
 
 def semantic_search(query: str, top_k: int = 10) -> list[dict]:
+    """Return top-k chunks ordered by cosine similarity.
+
+    Set ENABLE_HYDE=true to embed a hypothetical answer instead of the raw query.
+    The returned score is the original cosine similarity required by Task 9.
     """
     Tìm kiếm ngữ nghĩa sử dụng vector similarity (Dense Retrieval).
 
